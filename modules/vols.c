@@ -11,18 +11,23 @@
 
 /* Simule la progression naturelle d'un vol */
 static void simuler_progression_vol(Vol *v) {
-    if (v->statut == VOL_EN_EMBARQUEMENT) {
-        /* Après embarquement → demande une piste → EN_VOL */
-        printf("[Thread Vols] Vol %s prêt pour le décollage\n", v->numero);
-        int piste = demander_piste(v->numero);
-        if (piste > 0) {
-            v->piste_attribuee = piste;
-            update_statut_vol(v->numero, VOL_EN_VOL);
-            sleep(3);                              /* simulation décollage */
-            liberer_piste(piste);
-            v->piste_attribuee = -1;
-            update_statut_vol(v->numero, VOL_EN_VOL);
-        }
+    if (v->statut != VOL_EN_EMBARQUEMENT) {
+        return;
+    }
+
+    /* Après embarquement → demande une piste → EN_VOL */
+    printf("[Thread Vols] Vol %s prêt pour le décollage\n", v->numero);
+    int piste = demander_piste(v->numero);
+    if (piste > 0) {
+        v->piste_attribuee = piste;
+        v->statut = VOL_EN_VOL;
+        printf("[Thread Vols] Vol %s passe en %s sur la piste %d\n",
+               v->numero, statut_to_string(v->statut), piste);
+        sleep(3);                              /* simulation décollage */
+        liberer_piste(piste);
+        v->piste_attribuee = -1;
+        v->statut = VOL_ATTERRI;
+        printf("[Thread Vols] Vol %s a atterri\n", v->numero);
     }
 }
 

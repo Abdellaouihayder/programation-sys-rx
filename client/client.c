@@ -16,14 +16,27 @@
 
 static int sock_fd = -1;
 static int running = 1;
+static pthread_mutex_t lock_state = PTHREAD_MUTEX_INITIALIZER;
 
 static void* receive_thread(void *arg) {
     (void)arg;
     char buffer[BUFFER_SIZE];
-    while (running) {
+    while (1) {
+        int is_running;
+        pthread_mutex_lock(&lock_state);
+        is_running = running;
+        pthread_mutex_unlock(&lock_state);
+        if (!is_running) break;
+        
         memset(buffer, 0, sizeof(buffer));
         int n = recv(sock_fd, buffer, sizeof(buffer) - 1, 0);
-        if (n <= 0) { printf("\n[Client] Serveur déconnecté.\n"); running = 0; break; }
+        if (n <= 0) {
+            printf("\n[Client] Serveur déconnecté.\n");
+            pthread_mutex_lock(&lock_state);
+            running = 0;
+            pthread_mutex_unlock(&lock_state);
+            break;
+        }
         printf("%s", buffer);
         fflush(stdout);
     }
@@ -71,17 +84,30 @@ int main(int argc, char *argv[]) {
     pthread_create(&recv_t, NULL, receive_thread, NULL);
 
     char input[BUFFER_SIZE];
-    while (running) {
+    while (1) {
+        int is_running;
+        pthread_mutex_lock(&lock_state);
+        is_running = running;
+        pthread_mutex_unlock(&lock_state);
+        if (!is_running) break;
+        
         if (!fgets(input, sizeof(input), stdin)) break;
         input[strcspn(input, "\n")] = '\0';
         if (strcmp(input, "?") == 0) { aide_locale(); continue; }
         if (strlen(input) == 0) continue;
-        strcat(input, "\n");
+        strncat(input, "\n", sizeof(input) - strlen(input) - 1);
         if (send(sock_fd, input, strlen(input), 0) < 0) { perror("send"); break; }
-        if (strncmp(input, "QUIT", 4) == 0) { running = 0; break; }
+        if (strncmp(input, "QUIT", 4) == 0) {
+            pthread_mutex_lock(&lock_state);
+            running = 0;
+            pthread_mutex_unlock(&lock_state);
+            break;
+        }
     }
 
+    pthread_mutex_lock(&lock_state);
     running = 0;
+    pthread_mutex_unlock(&lock_state);
     shutdown(sock_fd, SHUT_RDWR);
     close(sock_fd);
     pthread_join(recv_t, NULL);

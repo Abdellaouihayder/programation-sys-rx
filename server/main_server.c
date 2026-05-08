@@ -36,12 +36,15 @@ static void signal_handler(int sig) {
 ───────────────────────────────────────────── */
 int main(void) {
     printf("╔══════════════════════════════════════╗\n");
-    printf("║     Mini ERP Aéroport — Serveur      ║\n");
+    printf("║     Mini ERP Aéroport - Serveur      ║\n");
     printf("╚══════════════════════════════════════╝\n\n");
 
     /* Initialisation des données partagées et des primitives de sync */
     shared_data_init();
     shared_data_seed();
+
+    /* Un client qui se déconnecte ne doit pas tuer le serveur TCP. */
+    signal(SIGPIPE, SIG_IGN);
 
     /* Gestionnaire Ctrl+C */
     signal(SIGINT,  signal_handler);

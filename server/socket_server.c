@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <pthread.h>
@@ -19,6 +20,21 @@ typedef struct {
 
 static int client_counter = 0;
 static pthread_mutex_t mutex_counter = PTHREAD_MUTEX_INITIALIZER;
+
+static int send_text(int fd, const char *text) {
+    size_t len = strlen(text);
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, text + sent, len - sent, 0);
+        if (n < 0) {
+            perror("send");
+            return -1;
+        }
+        if (n == 0) break;
+        sent += n;
+    }
+    return (sent == len) ? 0 : -1;
+}
 
 /* ─────────────────────────────────────────────
    THREAD HANDLER — un par client connecté
@@ -38,7 +54,11 @@ static void* handle_client(void *arg) {
         "=== Mini ERP Aéroport ===\n"
         "Tapez HELP pour voir les commandes disponibles.\n"
         "> ";
-    send(fd, welcome, strlen(welcome), 0);
+    if (send_text(fd, welcome) < 0) {
+        close(fd);
+        pthread_detach(pthread_self());
+        return NULL;
+    }
 
     char buffer[BUFFER_SIZE];
     while (1) {
@@ -49,18 +69,21 @@ static void* handle_client(void *arg) {
         /* Supprimer \r\n */
         buffer[strcspn(buffer, "\r\n")] = '\0';
 
-        if (strlen(buffer) == 0) { send(fd, "> ", 2, 0); continue; }
+        if (strlen(buffer) == 0) {
+            if (send_text(fd, "> ") < 0) break;
+            continue;
+        }
 
         printf("[Client #%d] → %s\n", id, buffer);
 
         if (strcmp(buffer, CMD_QUIT) == 0) {
-            send(fd, "Au revoir!\n", 11, 0);
+            (void)send_text(fd, "Au revoir!\n");
             break;
         }
 
         char *rep = traiter_commande(buffer);
-        send(fd, rep,  strlen(rep),  0);
-        send(fd, "\n> ", 3, 0);
+        if (send_text(fd, rep) < 0) break;
+        if (send_text(fd, "\n> ") < 0) break;
     }
 
     close(fd);
@@ -104,10 +127,18 @@ void* run_server(void *arg) {
         if (!running) break;
 
         ClientInfo *info = malloc(sizeof(ClientInfo));
+        if (!info) {
+            perror("malloc");
+            continue;
+        }
         socklen_t len    = sizeof(info->addr);
         info->client_fd  = accept(server_fd,
                                   (struct sockaddr*)&info->addr, &len);
-        if (info->client_fd < 0) { free(info); continue; }
+        if (info->client_fd < 0) {
+            if (errno != EINTR) perror("accept");
+            free(info);
+            continue;
+        }
 
         pthread_mutex_lock(&mutex_counter);
         info->id = ++client_counter;
